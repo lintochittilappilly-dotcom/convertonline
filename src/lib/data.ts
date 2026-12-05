@@ -46,7 +46,7 @@ export type Category = {
 export const SITE = {
   name: "Convert Online Files",
   tagline: "Free all-in-one file converter",
-  email: "hello@example.com",
+  email: "hello@freefileconvert.online",
   year: 2026,
 };
 
