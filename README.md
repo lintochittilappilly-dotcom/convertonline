@@ -34,12 +34,24 @@ are deployed separately:
 3. Variables:
    - `ALLOWED_ORIGINS` — `https://your-site.vercel.app` (comma-separate several,
      `*` allows any site to call the API).
-   - `MAX_UPLOAD_MB` — total request cap, default `500`.
+   - `MAX_UPLOAD_MB` — request cap, default `100`. Budget roughly
+     `MAX_UPLOAD_MB × MAX_CONCURRENT_CONVERSIONS` MB of uploads in flight, then
+     allow several times that: the multipart body is held in memory while it is
+     parsed and again while it is written out, and FFmpeg adds its own copy.
    - `FILE_TTL_MINUTES` — how long a finished file is downloadable, default `15`.
+   - `RATE_LIMIT_CONVERT` / `RATE_LIMIT_DOWNLOAD` — requests per IP per minute on
+     the two public endpoints, defaults `30` and `120`; `0` turns one off.
+   - `MAX_CONCURRENT_CONVERSIONS` — conversions running at once, default `1`;
+     `0` removes the ceiling. Measured with 100 MB 720p uploads: one job peaked at
+     631 MB, two at 1024 MB (bun 283 MB plus about 360 MB per FFmpeg). Set `2`
+     only on an instance with 2 GB or more.
    - Use **one replica**. Finished files are tracked in memory, so a download
      sent to a second instance would 410.
-   - Give it at least 1 GB RAM: uploads are parsed into memory before conversion.
-     Lower `MAX_UPLOAD_MB` if you allocate less.
+   - Give it at least 1 GB RAM. The defaults (`100` MB per request, `1` at a
+     time) came from measuring exactly that: one 100 MB 720p transcode peaked at
+     631 MB, two concurrent ones at 1024 MB, which does not fit. Resolution moves
+     these numbers far more than upload size, so watch the first few 4K jobs
+     before raising either limit.
 4. Health check is `/api/health` (already set in `railway.json`).
 
 ### Vercel (site)
@@ -65,10 +77,15 @@ are deployed separately:
 
 ## Limits
 
-- Uploads up to `MAX_UPLOAD_MB` per request; merge takes 2–20 PDFs, split up to
-  500 pages.
+- Uploads up to `MAX_UPLOAD_MB` (default 100) per request; merge takes 2–20 PDFs,
+  split up to 500 pages.
 - Converted files live in the service's temp directory and are deleted after the
   TTL or on first download.
-- Conversion jobs are not rate limited or authenticated. Anyone who can reach the
-  API can spend its CPU, so keep `ALLOWED_ORIGINS` set and consider a proxy rule
-  or platform-level rate limit before announcing the site.
+- `/api/convert` and `/api/file` are rate limited per IP (`RATE_LIMIT_CONVERT`,
+  default 30/min; `RATE_LIMIT_DOWNLOAD`, default 120/min), answered with `429`
+  and `Retry-After`. Counters are in memory, so they hold for one process and
+  reset on restart. There is still no authentication: keep `ALLOWED_ORIGINS` set,
+  and remember that a caller ignoring CORS can use the API within those limits.
+- At most `MAX_CONCURRENT_CONVERSIONS` (default `1`, measured against a 1 GB
+  instance) conversions run at once; while it is busy the API answers `503` with
+  `Retry-After` instead of buffering more uploads.

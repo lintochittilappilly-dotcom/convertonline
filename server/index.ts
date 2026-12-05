@@ -4,12 +4,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { convert, unavailableTargets, Unavailable, type ConvertInput } from "./convert";
 import { engineStatuses } from "./engines";
+import { createLimiter } from "./ratelimit";
 
 const PORT = Number(process.env.PORT ?? process.env.CONVERT_PORT ?? 8787);
 const HOST = process.env.CONVERT_HOST ?? "127.0.0.1";
 const WORK = join(tmpdir(), "cof-convert");
 const TTL = Number(process.env.FILE_TTL_MINUTES ?? 15) * 60 * 1000;
-const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_MB ?? 500) * 1024 * 1024;
+const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_MB ?? 100) * 1024 * 1024;
+
+/**
+ * Per-IP request limits, plus a ceiling on conversions running at once so a burst
+ * of parallel uploads cannot exhaust the instance. `0` turns any of them off.
+ * All counters are in-memory: one replica, and a restart starts fresh.
+ *
+ * Measured with 100 MB 720p uploads: one job peaks at 631 MB, two at 1024 MB
+ * (bun plus roughly 360 MB per FFmpeg), so the default is one job on 1 GB.
+ */
+const RATE_WINDOW_MS = 60_000;
+const CONVERT_LIMIT = Number(process.env.RATE_LIMIT_CONVERT ?? 30);
+const DOWNLOAD_LIMIT = Number(process.env.RATE_LIMIT_DOWNLOAD ?? 120);
+const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_CONVERSIONS ?? 1);
+const BUSY_MESSAGE = "The converter is busy with other files. Try again in a few seconds.";
+
+const converts = createLimiter(CONVERT_LIMIT, RATE_WINDOW_MS);
+const downloads = createLimiter(DOWNLOAD_LIMIT, RATE_WINDOW_MS);
+let activeConversions = 0;
 
 /**
  * The site and the conversion service can be hosted apart (Vercel + Railway),
@@ -50,8 +69,34 @@ const json = (data: unknown, status = 200, cors: Record<string, string> = {}) =>
     headers: { "content-type": "application/json; charset=utf-8", ...cors },
   });
 
+const refuse = (status: number, message: string, retryAfter: number, cors: Record<string, string>) =>
+  new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": String(retryAfter),
+      ...cors,
+    },
+  });
+
+const tooMany = (retryAfter: number, cors: Record<string, string>) =>
+  refuse(429, `Too many requests from this address. Try again in ${retryAfter}s.`, retryAfter, cors);
+
+type IpSource = { requestIP(request: Request): { address: string } | null };
+
+/**
+ * Railway's edge appends the caller to X-Forwarded-For, so the last entry is the
+ * real one; anything before it came from the client and can be forged.
+ */
+function clientIp(request: Request, server: IpSource) {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  return forwarded || server.requestIP(request)?.address || "unknown";
+}
+
 async function purgeExpired() {
   const now = Date.now();
+  converts.prune();
+  downloads.prune();
   for (const [token, entry] of files) {
     if (entry.expires > now) continue;
     files.delete(token);
@@ -66,7 +111,7 @@ const server = Bun.serve({
   hostname: HOST,
   maxRequestBodySize: MAX_UPLOAD,
 
-  async fetch(request) {
+  async fetch(request, server) {
     const url = new URL(request.url);
     const cors = corsHeaders(request.headers.get("origin"));
 
@@ -94,10 +139,23 @@ const server = Bun.serve({
     }
 
     if (url.pathname === "/api/convert" && request.method === "POST") {
-      return handleConvert(request, cors);
+      const gate = converts.take(clientIp(request, server));
+      if (!gate.ok) return tooMany(gate.retryAfter, cors);
+      if (MAX_CONCURRENT > 0 && activeConversions >= MAX_CONCURRENT) {
+        return refuse(503, BUSY_MESSAGE, 5, cors);
+      }
+
+      activeConversions += 1;
+      try {
+        return await handleConvert(request, cors);
+      } finally {
+        activeConversions -= 1;
+      }
     }
 
     if (url.pathname.startsWith("/api/file/")) {
+      const gate = downloads.take(clientIp(request, server));
+      if (!gate.ok) return tooMany(gate.retryAfter, cors);
       return handleDownload(url.pathname.slice("/api/file/".length), cors);
     }
 
@@ -201,6 +259,11 @@ async function handleDownload(
 
 console.log(`Conversion API on http://${HOST}:${PORT}`);
 console.log(`CORS: ${ANY_ORIGIN ? "any origin" : ORIGINS.join(", ")}`);
+console.log(
+  `Rate limit per IP: ${CONVERT_LIMIT || "off"} conversions/min, ` +
+    `${DOWNLOAD_LIMIT || "off"} downloads/min`,
+);
+console.log(`Concurrent conversions: ${MAX_CONCURRENT || "unlimited"}`);
 console.log(
   `Uploads up to ${Math.round(MAX_UPLOAD / (1024 * 1024))} MB, finished files kept ${Math.round(TTL / 60_000)} min`,
 );

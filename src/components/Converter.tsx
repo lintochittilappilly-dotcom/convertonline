@@ -14,6 +14,19 @@ type Job = {
 
 let serial = 0;
 
+/** The line under a job's name: result sizes, progress, or why it stayed queued. */
+function describe(job: Job) {
+  if (job.output) {
+    const { before, size } = job.output;
+    const saved = Math.round((1 - size / Math.max(1, before)) * 100);
+    const change = saved > 0 ? ` · ${saved}% smaller` : saved < 0 ? ` · ${-saved}% larger` : "";
+    return `${formatBytes(before)} → ${formatBytes(size)}${change}`;
+  }
+  if (job.status === "working") return "converting…";
+  if (job.error) return job.error;
+  return `${formatBytes(job.file.size)} · ready`;
+}
+
 export function Converter({
   category,
   initialTarget,
@@ -118,10 +131,14 @@ export function Converter({
     );
   };
 
-  /** Report once and leave the inputs queued, so one bad file can be removed and the rest retried. */
+  /**
+   * Carry the reason on each row and leave the inputs queued, so the same files can
+   * be retried with Convert instead of being picked again.
+   */
   const failRun = (ids: Set<string>, message: string) => {
-    setNotice(message);
-    setStatus(ids, "queued");
+    setJobs((prev) =>
+      prev.map((job) => (ids.has(job.id) ? { ...job, status: "queued", error: message } : job)),
+    );
   };
 
   const clearAll = () => {
@@ -242,7 +259,7 @@ export function Converter({
         <p className="drop-title">
           Drop your {category.kinds[0] === "image" ? "images" : "files"} here, or click to browse
         </p>
-        <p className="drop-note">Several files at once · up to 200 MB each</p>
+        <p className="drop-note">Several files at once · up to 100 MB each</p>
       </div>
 
       <div className="dock-controls">
@@ -320,25 +337,12 @@ export function Converter({
       {jobs.length > 0 && (
         <ul className="jobs">
           {jobs.map((job, index) => {
-            const saved = job.output
-              ? Math.round((1 - job.output.size / Math.max(1, job.output.before)) * 100)
-              : 0;
             return (
               <li className={`job is-${job.status}`} key={job.id}>
                 <span className="job-dot" aria-hidden="true" />
                 <div className="job-name">
                   <strong>{job.output ? job.output.name : job.file.name}</strong>
-                  <span>
-                    {job.status === "failed"
-                      ? job.error
-                      : job.output
-                        ? `${formatBytes(job.output.before)} → ${formatBytes(job.output.size)}${
-                            saved > 0 ? ` · ${saved}% smaller` : saved < 0 ? ` · ${-saved}% larger` : ""
-                          }`
-                        : job.status === "working"
-                          ? "converting…"
-                          : `${formatBytes(job.file.size)} · ready`}
-                  </span>
+                  <span>{describe(job)}</span>
                 </div>
                 {canReorder && (
                   <div className="job-order">

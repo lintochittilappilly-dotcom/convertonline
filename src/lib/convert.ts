@@ -20,6 +20,9 @@ export type Kind =
 
 export const MAX_BYTES = 200 * 1024 * 1024;
 
+/** Mirrors the service's default MAX_UPLOAD_MB; keep the two in step. */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
 const CONVERT_ENDPOINT = `${API_BASE}/api/convert`;
 
@@ -117,7 +120,17 @@ export async function convertFile(
 ): Promise<Output> {
   const label = (target.label ?? target.ext).toUpperCase();
 
-  if (!target.client) return convertOnServer(file, target, quality, label, category, others);
+  if (!target.client) {
+    const uploaded = [file, ...others].reduce((total, part) => total + part.size, 0);
+    if (uploaded > MAX_UPLOAD_BYTES) {
+      throw new Error(
+        `That upload is ${formatBytes(uploaded)}. The service takes ${formatBytes(
+          MAX_UPLOAD_BYTES,
+        )} per conversion.`,
+      );
+    }
+    return convertOnServer(file, target, quality, label, category, others);
+  }
 
   if (file.size > MAX_BYTES) {
     throw new Error(`That file is ${formatBytes(file.size)}. The limit for in-tab work is 200 MB.`);
@@ -205,7 +218,12 @@ async function convertOnServer(
 
   const meta = (await response.json()) as { url: string; name: string; mime: string; size: number };
   const download = await fetch(`${API_BASE}${meta.url}`).catch(() => null);
-  if (!download || !download.ok) throw new Error("The converted file could not be downloaded.");
+  if (!download) throw new Error("The converted file could not be downloaded.");
+  if (!download.ok) {
+    // A rate limit or an expired token says why; keeping that text beats a generic failure.
+    const detail = (await download.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(detail?.error ?? `The converted file could not be downloaded (${download.status}).`);
+  }
 
   const blob = await download.blob();
   return {
