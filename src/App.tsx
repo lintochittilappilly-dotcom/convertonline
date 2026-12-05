@@ -16,7 +16,6 @@ function route(path: string) {
   if (path === "/privacy") return <LegalPage kind="privacy" />;
   if (path === "/terms") return <LegalPage kind="terms" />;
   if (path === "/cookies") return <LegalPage kind="cookies" />;
-  if (path === "/disclaimer") return <LegalPage kind="disclaimer" />;
   if (path === "/imprint") return <LegalPage kind="imprint" />;
   if (path.startsWith("/sections/")) return <SectionPage id={path.split("/")[2] ?? ""} />;
   if (path.startsWith("/convert/")) return <Tool slug={path.split("/")[2] ?? ""} />;

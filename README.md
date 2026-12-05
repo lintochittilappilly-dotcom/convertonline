@@ -28,8 +28,10 @@ are deployed separately:
 ### Railway (conversion API)
 
 1. New Project → Deploy from GitHub repo. `railway.json` and `Dockerfile` are
-   picked up automatically; the image installs Debian FFmpeg and starts
-   `bun run server/index.ts`.
+   picked up automatically; the image installs Debian FFmpeg, LibreOffice
+   (Writer, Calc, Impress), 7-Zip and Calibre, then starts
+   `bun run server/index.ts`. Those four take the image to about 3 GB, so the
+   first build takes a while and later deploys reuse the cached layers.
 2. Settings → Networking → Generate Domain. Note the URL.
 3. Variables:
    - `ALLOWED_ORIGINS` — `https://your-site.vercel.app` (comma-separate several,
@@ -47,11 +49,13 @@ are deployed separately:
      only on an instance with 2 GB or more.
    - Use **one replica**. Finished files are tracked in memory, so a download
      sent to a second instance would 410.
-   - Give it at least 1 GB RAM. The defaults (`100` MB per request, `1` at a
-     time) came from measuring exactly that: one 100 MB 720p transcode peaked at
-     631 MB, two concurrent ones at 1024 MB, which does not fit. Resolution moves
-     these numbers far more than upload size, so watch the first few 4K jobs
-     before raising either limit.
+   - Give it at least 1 GB RAM, or 2 GB if document or ebook conversion is used:
+     a headless LibreOffice or Calibre run adds a few hundred MB on top of the
+     job. The
+     defaults (`100` MB per request, `1` at a time) came from measuring a 1 GB
+     instance: one 100 MB 720p transcode peaked at 631 MB, two concurrent ones at
+     1024 MB, which does not fit. Resolution moves these numbers far more than
+     upload size, so watch the first few 4K jobs before raising either limit.
 4. Health check is `/api/health` (already set in `railway.json`).
 
 ### Vercel (site)
@@ -68,17 +72,24 @@ are deployed separately:
 ## What works where
 
 - **In the tab:** raster image formats, ICO/BMP/SVG minify, image compression, WAV.
-- **On the service:** FFmpeg audio/video, PDF merge, split and page rendering,
-  TXT/HTML/MD/RTF, ZIP/TAR/GZIP, EPUB.
-- **Unavailable, and the UI says so before upload:** layout-preserving DOCX/PPTX
-  (needs LibreOffice), MOBI/AZW3 (needs Calibre), 7Z/TAR.BZ2 (needs 7-Zip). The
-  image ships only FFmpeg; add those tools and set `SOFFICE_PATH`,
-  `EBOOK_CONVERT_PATH`, `SEVENZIP_PATH` to turn the targets on.
+- **On the service:** FFmpeg audio/video and GIF/TIFF/TGA/WBMP pictures,
+  LibreOffice document conversion (DOCX, DOC, ODT, RTF, PPTX, PPT, XLSX and PDF
+  output keep the layout), PDF merge, split and page rendering, TXT/HTML/MD/RTF,
+  ZIP/TAR/GZIP/7Z/TAR.BZ2 repacking (RAR, 7Z and TAR.BZ2 also as input),
+  EPUB/MOBI/AZW3/LIT/LRF/PDB/TCR via Calibre.
+- **Unavailable, and the UI says so before upload:** SVG and EPS output, which
+  no encoder on the image can write. Every other target runs; if an engine is
+  removed from the image, its targets are the only ones that report missing and
+  the notice names that engine.
 
 ## Limits
 
 - Uploads up to `MAX_UPLOAD_MB` (default 100) per request; merge takes 2–20 PDFs,
   split up to 500 pages.
+- An archive input is refused if it would unpack to more than 512 MB. ZIP and
+gzip are measured from their headers before anything is inflated, and 7Z, RAR
+and TAR.BZ2 from 7-Zip's listing before it writes to disk; bzip2 records no size,
+so that stream is decompressed under the same cap.
 - Converted files live in the service's temp directory and are deleted after the
   TTL or on first download.
 - `/api/convert` and `/api/file` are rate limited per IP (`RATE_LIMIT_CONVERT`,

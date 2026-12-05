@@ -14,9 +14,8 @@ type Job = {
 
 let serial = 0;
 
-/** What the dock says while a run is in flight: honest about it being real work. */
-const workingStatus = (elapsed: number) =>
-  `${elapsed > 0 ? `${elapsed}s` : "Starting"} — uploading and encoding on the service. Keep this tab open.`;
+/** Announced once when a run starts; the ticking seconds live on the job row. */
+const WORKING_STATUS = "Uploading and encoding on the service — keep this tab open.";
 
 /** The line under a job's name: result sizes, progress, or why it stayed queued. */
 function describe(job: Job, elapsed: number) {
@@ -404,7 +403,7 @@ export function Converter({
       {busy && (
         <p className="dock-foot dock-status" role="status" aria-live="polite">
           <span className="pill pill-server">Working</span>
-          {workingStatus(elapsed)}
+          {WORKING_STATUS}
         </p>
       )}
 

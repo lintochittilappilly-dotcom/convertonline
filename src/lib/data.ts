@@ -44,7 +44,6 @@ export type Category = {
 };
 
 export const SITE = {
-  name: "freefileconvert.online",
   tagline: "Free all-in-one file converter",
   email: "hello@freefileconvert.online",
   year: 2026,
@@ -67,9 +66,9 @@ export const categories: Category[] = [
     icon: "image",
     accent: "#1f3bff",
     blurb:
-      "Turn any picture into PNG, JPG, WebP, BMP or a site favicon — with transparency, colour and size under control.",
+      "Turn any picture into PNG, JPG, WebP, BMP, GIF or a site favicon — with transparency, colour and size under control.",
     detail:
-      "Drop a picture and choose what it becomes. Raster formats are converted in this browser tab by drawing the image into a canvas and encoding it again, so the file never leaves your machine.",
+      "Drop a picture and choose what it becomes. PNG, JPG, WebP, BMP and ICO are written in this browser tab by drawing the image into a canvas, so the file never leaves your machine. GIF, TIFF, TGA and WBMP are encoded by FFmpeg on the conversion server.",
     accept: "image/*",
     kinds: ["image"],
     quality: true,
@@ -145,9 +144,9 @@ export const categories: Category[] = [
     icon: "document",
     accent: "#7c3aed",
     blurb:
-      "Word to PDF, PDF to text and slides to text — the content is carried across exactly, while original layout needs LibreOffice.",
+      "Word to PDF, PDF to text and slides to text — the content is carried across exactly, and the original layout is kept by LibreOffice on the server.",
     detail:
-      "Text, headings, slide notes and PDF pages are extracted on the conversion server and rebuilt as TXT, HTML or PDF. Layout-preserving DOCX and PPTX output needs LibreOffice on that server, and says so when it is missing.",
+      "Text, headings, slide notes and PDF pages are extracted on the conversion server and rebuilt as TXT, HTML or PDF. Layout-preserving DOCX, PPTX and XLSX output is produced by LibreOffice on that server, and the site says so if it is missing.",
     accept: ".doc,.docx,.odt,.rtf,.txt,.html,.pdf",
     kinds: ["document", "pdf"],
     targets: [
@@ -170,9 +169,9 @@ export const categories: Category[] = [
     icon: "archive",
     accent: "#0369a1",
     blurb:
-      "Repack an archive as ZIP, TAR or TAR.GZ. 7Z and TAR.BZ2 need 7-Zip on the server.",
+      "Repack an archive as ZIP, TAR, TAR.GZ, 7Z or TAR.BZ2 — the contents come across untouched.",
     detail:
-      "Archives are unpacked and rebuilt on the conversion server. Filenames and the folder tree are preserved, and entries are never extracted to disk as links.",
+      "Archives are unpacked and rebuilt on the conversion server, with 7-Zip handling 7Z, RAR and TAR.BZ2. Filenames and the folder tree are preserved, entries are never extracted as links, and an archive that unpacks to more than 512 MB is refused.",
     accept: ".zip,.rar,.7z,.tar,.gz,.bz2,.tgz",
     kinds: ["archive"],
     targets: [
@@ -189,9 +188,9 @@ export const categories: Category[] = [
     icon: "ebook",
     accent: "#be123c",
     blurb:
-      "EPUB, FB2 or PDF to EPUB, TXT, HTML or PDF — chapters are rebuilt in reading order.",
+      "EPUB, FB2 or PDF to EPUB, TXT, HTML, PDF or a Kindle format — chapters are rebuilt in reading order.",
     detail:
-      "EPUB, FB2 and PDF are parsed on the conversion server and rebuilt as EPUB, PDF, TXT or HTML. Kindle formats such as MOBI and AZW3 need Calibre on that server, and say so when it is missing.",
+      "EPUB, FB2 and PDF are parsed on the conversion server and rebuilt as EPUB, PDF, TXT or HTML. Kindle and Palm formats — MOBI, AZW3, LIT, LRF, PDB and TCR — are read and written by Calibre on that server.",
     accept: ".epub,.mobi,.azw3,.fb2,.lit,.lrf,.pdb,.tcr,.pdf",
     kinds: ["ebook", "document", "pdf"],
     targets: [
@@ -284,7 +283,7 @@ export const categories: Category[] = [
     blurb:
       "Old bitmaps are large and rarely open cleanly. Bring them into PNG, JPG or WebP without touching the pixels.",
     detail:
-      "BMP is not compressed, so the same picture is often ten times smaller as PNG. That rewrite happens in this tab — no upload, no queue.",
+      "BMP is not compressed, so the same picture is often ten times smaller as PNG. PNG, JPG and WebP are rewritten in this tab — no upload, no queue; GIF and TIFF are encoded by FFmpeg on the server.",
     accept: ".bmp,image/bmp",
     kinds: ["image"],
     targets: [
@@ -429,7 +428,7 @@ export const faqs = [
   },
   {
     q: "Why do some formats need a server?",
-    a: "Video and compressed audio (MP3, AAC, FLAC, OGG, Opus, M4A, AIFF) need FFmpeg; layout-exact office output needs LibreOffice; Kindle formats need Calibre; 7Z archives need 7-Zip. The service bundles FFmpeg and a PDF engine, marks every target this install cannot run on the converter pages, and names the missing engine instead of returning a file that is not what it claims.",
+    a: "Video, compressed audio (MP3, AAC, FLAC, OGG, Opus, M4A, AIFF) and GIF/TIFF/TGA/WBMP pictures need FFmpeg; layout-exact office output needs LibreOffice; Kindle and Palm ebooks (MOBI, AZW3, LIT, LRF, PDB, TCR) need Calibre; 7Z, RAR and TAR.BZ2 archives need 7-Zip. The service ships all four, marks any target this install cannot run on the converter pages, and names the missing engine instead of returning a file that is not what it claims.",
   },
   {
     q: "Is there a file size limit?",

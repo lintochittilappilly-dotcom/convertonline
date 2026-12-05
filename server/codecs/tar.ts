@@ -1,4 +1,5 @@
 import { gzipSync, gunzipSync } from "node:zlib";
+import { MAX_UNPACKED, tooLarge } from "../limits";
 import type { ZipEntry } from "./zip";
 
 const BLOCK = 512;
@@ -99,5 +100,21 @@ export function readTar(input: Uint8Array): ZipEntry[] {
 
 export const isGzip = (input: Uint8Array) => input[0] === 0x1f && input[1] === 0x8b;
 
-export const gunzip = (input: Uint8Array) => new Uint8Array(gunzipSync(input));
+/**
+ * gzip's trailer records the unpacked size, so a bomb is refused before it is
+ * decompressed. maxOutputLength is the backstop: that field is a 32-bit count,
+ * so a stream over 4 GB wraps it and only the decode limit can catch it.
+ */
+export const gunzip = (input: Uint8Array) => {
+  if (input.length < 18) throw new Error("That gzip file is too short to read.");
+  const trailer = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  if (trailer.getUint32(input.length - 4, true) > MAX_UNPACKED) throw tooLarge();
+  try {
+    return new Uint8Array(gunzipSync(input, { maxOutputLength: MAX_UNPACKED }));
+  } catch (error) {
+    if (error instanceof RangeError) throw tooLarge();
+    throw error;
+  }
+};
+
 export const gzip = (input: Uint8Array) => new Uint8Array(gzipSync(input, { level: 6 }));

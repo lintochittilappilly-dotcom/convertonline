@@ -27,6 +27,18 @@ const HINTS: Record<EngineName, string> = {
   sevenZip: "Install 7-Zip and set SEVENZIP_PATH if 7z is not on PATH.",
 };
 
+/**
+ * The flag each tool answers to when asked for its version. 7-Zip prints its
+ * build info for `i` and rejects `-version`, and Calibre only knows the long
+ * `--version`, so a single flag cannot probe all of them.
+ */
+const PROBE_ARGS: Record<EngineName, string[]> = {
+  ffmpeg: ["-version"],
+  soffice: ["--version"],
+  calibre: ["--version"],
+  sevenZip: ["i"],
+};
+
 const LABELS: Record<EngineName, string> = {
   ffmpeg: "FFmpeg",
   soffice: "LibreOffice",
@@ -82,8 +94,7 @@ export async function engine(name: EngineName): Promise<EngineStatus> {
   if (cached) return cached;
 
   const resolved = resolveBinary(name);
-  const args = name === "soffice" ? ["--version"] : ["-version"];
-  const available = resolved ? await probe(resolved, args) : false;
+  const available = resolved ? await probe(resolved, PROBE_ARGS[name]) : false;
   const status: EngineStatus = {
     available,
     path: available ? resolved : null,
@@ -112,19 +123,45 @@ const concat = (parts: Buffer[]): Buffer => {
   return out;
 };
 
-export function run(binary: string, args: string[], timeoutMs = 300_000): Promise<RunResult> {
+export type RunOptions = {
+  cwd?: string;
+  timeoutMs?: number;
+  /** Stop the command once its output passes this many bytes. */
+  maxStdout?: number;
+};
+
+/** Thrown when a command produced more than `RunOptions.maxStdout` bytes. */
+export class OutputTooLarge extends Error {
+  constructor(readonly limit: number) {
+    super(`The command wrote more than ${limit} bytes and was stopped.`);
+    this.name = "OutputTooLarge";
+  }
+}
+
+export function run(binary: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
+  const { timeoutMs = 300_000, maxStdout = Number.POSITIVE_INFINITY } = options;
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { windowsHide: true });
+    const child = spawn(binary, args, { windowsHide: true, cwd: options.cwd });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
-    let killed = false;
+    let written = 0;
+    let stopped: Error | null = null;
 
     const timer = setTimeout(() => {
-      killed = true;
+      stopped = new Error(`Conversion took longer than ${Math.round(timeoutMs / 1000)}s and was stopped.`);
       child.kill();
     }, timeoutMs);
 
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stopped) return;
+      written += chunk.length;
+      if (written > maxStdout) {
+        stopped = new OutputTooLarge(maxStdout);
+        child.kill();
+        return;
+      }
+      stdout.push(chunk);
+    });
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     child.on("error", (error) => {
       clearTimeout(timer);
@@ -132,12 +169,11 @@ export function run(binary: string, args: string[], timeoutMs = 300_000): Promis
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      const result = { stdout: concat(stdout), stderr: concat(stderr), code: code ?? 1 };
-      if (killed) {
-        reject(new Error(`Conversion took longer than ${Math.round(timeoutMs / 1000)}s and was stopped.`));
+      if (stopped) {
+        reject(stopped);
         return;
       }
-      resolve(result);
+      resolve({ stdout: concat(stdout), stderr: concat(stderr), code: code ?? 1 });
     });
   });
 }

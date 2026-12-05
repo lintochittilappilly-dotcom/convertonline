@@ -190,7 +190,6 @@ export function Footer() {
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
             <Link to="/cookies">Cookies</Link>
-            <Link to="/disclaimer">Disclaimer</Link>
             <Link to="/imprint">Imprint</Link>
           </div>
         </div>

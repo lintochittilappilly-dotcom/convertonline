@@ -1,11 +1,12 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
-import { gzip, gunzip, isGzip, readTar, writeTar } from "./codecs/tar";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { gzip, gunzip, readTar, writeTar } from "./codecs/tar";
 import { imagesToPdf, jpegSize, textToPdf } from "./codecs/pdf";
 import { mergePdfs, splitPdfPages } from "./codecs/pdfpages";
 import { openPdf, pdfPageCount, renderPdfPage } from "./codecs/pdfread";
 import { readZip, writeZip, type ZipEntry } from "./codecs/zip";
-import { engine, ENGINE_NAMES, run, type EngineName } from "./engines";
+import { engine, ENGINE_NAMES, OutputTooLarge, run, type EngineName, type RunOptions } from "./engines";
+import { MAX_UNPACKED, tooLarge } from "./limits";
 import { buildEpub, extractText } from "./text";
 
 export class Unavailable extends Error {
@@ -165,7 +166,9 @@ export async function convert(
     };
   };
 
-  if (category === "archive") return convertArchive(input, target, write);
+  if (category === "archive") return convertArchive(input, target, workDir, write);
+
+  if (category === "image" || category === "bmp") return convertImage(input, target, workDir, write);
 
   if (category === "audio") return convertAudio(input, target, workDir, write);
 
@@ -186,31 +189,217 @@ export async function convert(
 
 type Writer = (ext: string, data: Uint8Array, name?: string) => Promise<ConvertResult>;
 
+/**
+ * Image formats the browser cannot encode. Canvas writes PNG, JPG, WebP and the
+ * hand-built BMP/ICO, so FFmpeg fills in the rest instead of refusing them.
+ */
+const IMAGE_ENCODERS: Record<string, string[]> = {
+  gif: ["-frames:v", "1", "-filter_complex", "split[a][b];[a]palettegen[p];[b][p]paletteuse"],
+  tiff: ["-frames:v", "1", "-c:v", "tiff", "-compression_algo", "lzw"],
+  tga: ["-frames:v", "1", "-c:v", "targa"],
+  wbmp: ["-frames:v", "1", "-c:v", "wbmp", "-pix_fmt", "monow"],
+};
+
+async function convertImage(
+  input: ConvertInput,
+  target: string,
+  workDir: string,
+  write: Writer,
+): Promise<ConvertResult> {
+  const args = IMAGE_ENCODERS[target];
+  if (!args) {
+    throw new Unavailable("server", `No encoder on this server writes ${target.toUpperCase()}.`);
+  }
+  const data = await runFfmpeg(input, args, target, workDir, {
+    needs: `Writing ${target.toUpperCase()}`,
+    failure: "FFmpeg could not encode that picture",
+  });
+  return write(target, data);
+}
+
+/** ---------------------------------------------------------- archives */
+
+const startsWith = (buffer: Uint8Array, magic: number[]) =>
+  magic.every((byte, index) => buffer[index] === byte);
+
+/** ustar sits at offset 257, so a tar stream is identified without guessing. */
+const isTar = (buffer: Uint8Array) => startsWith(buffer.subarray(257), [0x75, 0x73, 0x74, 0x61, 0x72]);
+
+type ArchiveKind = "zip" | "gzip" | "bzip2" | "sevenZip" | "rar" | "tar" | "unknown";
+
+function archiveKind(buffer: Uint8Array): ArchiveKind {
+  if (isTar(buffer)) return "tar";
+  if (startsWith(buffer, [0x50, 0x4b])) return "zip";
+  if (startsWith(buffer, [0x1f, 0x8b])) return "gzip";
+  if (startsWith(buffer, [0x42, 0x5a, 0x68])) return "bzip2";
+  if (startsWith(buffer, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])) return "sevenZip";
+  if (startsWith(buffer, [0x52, 0x61, 0x72, 0x21])) return "rar";
+  return "unknown";
+}
+
+/** Entry names come from an untrusted archive, so keep them inside the job folder. */
+function safeName(name: string): string | null {
+  const parts = name
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter((part) => part && part !== "." && part !== "..");
+  return parts.length > 0 ? parts.join("/") : null;
+}
+
+async function readTree(root: string): Promise<ZipEntry[]> {
+  const entries: ZipEntry[] = [];
+  let total = 0;
+
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    for (const item of await readdir(dir, { withFileTypes: true })) {
+      const name = prefix ? `${prefix}/${item.name}` : item.name;
+      const path = join(dir, item.name);
+      // Links are skipped rather than followed: an archive must not read outside itself.
+      if (item.isSymbolicLink()) continue;
+      if (item.isDirectory()) {
+        await walk(path, name);
+        continue;
+      }
+      if (!item.isFile()) continue;
+      const data = new Uint8Array(await readFile(path));
+      total += data.length;
+      if (total > MAX_UNPACKED) throw tooLarge();
+      entries.push({ name, data });
+    }
+  };
+
+  await walk(root, "");
+  return entries;
+}
+
+/** Run 7-Zip quietly and return what it printed, or say what went wrong. */
+async function sevenZip(args: string[], options: RunOptions = {}): Promise<Buffer> {
+  const status = await engine("sevenZip");
+  if (!status.available || !status.path) {
+    throw new Unavailable(
+      "sevenZip",
+      `Reading and building 7Z, RAR and TAR.BZ2 archives needs 7-Zip on the server. ${status.hint}`,
+    );
+  }
+
+  try {
+    const result = await run(status.path, ["-bd", ...args], options);
+    if (result.code !== 0) {
+      throw new Error(`7-Zip could not handle that archive: ${lastError(result.stderr) || "unknown error"}`);
+    }
+    return result.stdout;
+  } catch (error) {
+    if (error instanceof OutputTooLarge) throw tooLarge();
+    throw error;
+  }
+}
+
+/**
+ * What 7-Zip says the archive would unpack to, read from its listing. Checked
+ * before extraction so a compression bomb is refused instead of written out:
+ * a 100 MB upload can expand to far more than the disk or the job can hold.
+ */
+async function listedSize(path: string): Promise<number> {
+  // The empty -p makes an encrypted archive fail at once instead of prompting.
+  const listing = (await sevenZip(["l", "-slt", "-p", path])).toString();
+  let total = 0;
+  // Blocks are blank-line separated, and only entry blocks carry a bare "Size =".
+  for (const block of listing.split(/\r?\n\r?\n/)) {
+    const size = block.match(/^Size = (\d+)$/m);
+    if (size) total += Number(size[1]);
+  }
+  return total;
+}
+
+async function unpackWith7zip(path: string, workDir: string): Promise<ZipEntry[]> {
+  const declared = await listedSize(path);
+  if (declared > MAX_UNPACKED) {
+    throw new Error(
+      `That archive would write ${formatBytes(declared)} to disk, over the ${formatBytes(MAX_UNPACKED)} this service allows, so it was not unpacked.`,
+    );
+  }
+
+  const dir = join(workDir, "unpacked");
+  await mkdir(dir, { recursive: true });
+  await sevenZip(["x", "-y", "-p", `-o${dir}`, path]);
+
+  const entries = await readTree(dir);
+  // A .tar.bz2 unpacks to the tar it wraps, so ship its contents instead.
+  return entries.length === 1 && isTar(entries[0].data) ? readTar(entries[0].data) : entries;
+}
+
+/**
+ * bzip2 stores no unpacked size, so a listing cannot cap it. The stream is
+ * decompressed to memory under the same limit, and a bomb is cut off while it
+ * grows rather than after 7-Zip has already written it to disk.
+ */
+async function unpackBzip2(input: ConvertInput): Promise<ZipEntry[]> {
+  const inner = await sevenZip(["e", "-so", "-p", input.path], { maxStdout: MAX_UNPACKED });
+  return isTar(inner) ? readTar(inner) : [{ name: baseName(input.name), data: new Uint8Array(inner) }];
+}
+
+async function packWith7zip(
+  entries: ZipEntry[],
+  target: "7z" | "tar.bz2",
+  workDir: string,
+): Promise<Uint8Array> {
+  if (target === "tar.bz2") {
+    // bzip2 wraps a tarball, so the tar is written first and compressed as one file.
+    const tarball = join(workDir, "bundle.tar");
+    await writeFile(tarball, writeTar(entries));
+    await sevenZip(["a", "-tbzip2", join(workDir, "output.tar.bz2"), tarball], { cwd: workDir });
+  } else {
+    const dir = join(workDir, "repack");
+    for (const entry of entries) {
+      const name = safeName(entry.name);
+      if (!name) continue;
+      await mkdir(dirname(join(dir, name)), { recursive: true });
+      await writeFile(join(dir, name), entry.data);
+    }
+    // Run inside the staging folder so entries keep their relative names.
+    await sevenZip(["a", "-t7z", "-mx=5", join(workDir, "output.7z"), "."], { cwd: dir });
+  }
+
+  return new Uint8Array(await readFile(join(workDir, `output.${target}`)));
+}
+
+async function archiveEntries(input: ConvertInput, workDir: string): Promise<ZipEntry[]> {
+  const buffer = new Uint8Array(await readFile(input.path));
+
+  switch (archiveKind(buffer)) {
+    case "zip":
+      return readZip(buffer);
+    case "tar":
+      return readTar(buffer);
+    case "gzip": {
+      const inner = gunzip(buffer);
+      return isTar(inner) ? readTar(inner) : [{ name: baseName(input.name), data: inner }];
+    }
+    case "bzip2":
+      return unpackBzip2(input);
+    case "unknown":
+      throw new Error(
+        "That file is not an archive this server can read. ZIP, 7Z, RAR, TAR, TAR.GZ and TAR.BZ2 are supported.",
+      );
+    default:
+      return unpackWith7zip(input.path, workDir);
+  }
+}
+
 async function convertArchive(
   input: ConvertInput,
   target: string,
+  workDir: string,
   write: Writer,
 ): Promise<ConvertResult> {
-  const buffer = new Uint8Array(await readFile(input.path));
-  let entries: ZipEntry[];
-
-  const isZip = buffer[0] === 0x50 && buffer[1] === 0x4b;
-  if (isZip) entries = readZip(buffer);
-  else if (isGzip(buffer)) entries = readTar(gunzip(buffer));
-  else entries = readTar(buffer);
-
+  const entries = await archiveEntries(input, workDir);
   if (entries.length === 0) throw new Error("That archive is empty or uses an unsupported variant.");
 
   if (target === "zip") return write("zip", writeZip(entries));
   if (target === "tar") return write("tar", writeTar(entries));
   if (target === "tar.gz") return write("tar.gz", gzip(writeTar(entries)));
-
   if (target === "7z" || target === "tar.bz2") {
-    const sevenZip = await engine("sevenZip");
-    if (!sevenZip.available || !sevenZip.path) {
-      throw new Unavailable("sevenZip", `Creating ${target.toUpperCase()} archives needs 7-Zip on the server. ${sevenZip.hint}`);
-    }
-    throw new Unavailable("sevenZip", `Creating ${target.toUpperCase()} archives is not implemented yet.`);
+    return write(target, await packWith7zip(entries, target, workDir));
   }
 
   throw new Unavailable("server", `Unknown archive target: ${target}`);
@@ -280,13 +469,7 @@ async function convertDocument(
     );
   }
 
-  if (target === "txt" || target === "html" || target === "pdf") {
-    if (!TEXTUAL.has(input.ext)) {
-      throw new Unavailable(
-        "soffice",
-        `Reading .${input.ext} documents needs LibreOffice on the server; text extraction covers word-processing, slides, PDF, HTML and plain text.`,
-      );
-    }
+  if ((target === "txt" || target === "html" || target === "pdf") && TEXTUAL.has(input.ext)) {
     const { text, html } = await extractText(input.path, input.ext);
     if (!text.trim()) throw new Error("No text could be extracted from that document.");
     if (target === "txt") return write("txt", encoder.encode(text));
@@ -298,12 +481,20 @@ async function convertDocument(
   if (!office.available || !office.path) {
     throw new Unavailable(
       "soffice",
-      `Converting to ${target.toUpperCase()} needs LibreOffice on the server, because only text-based output (TXT, HTML, PDF) is built in. ${office.hint}`,
+      `Converting .${input.ext} to ${target.toUpperCase()} needs LibreOffice on the server, because only text-based output from word-processing, slide, PDF and HTML files is built in. ${office.hint}`,
     );
   }
 
+  // A profile inside the job directory keeps two conversions from sharing
+  // LibreOffice's lock file, and is deleted with the rest of the job.
+  const profile = join(workDir, "lo-profile");
+  await mkdir(profile, { recursive: true });
   const result = await run(office.path, [
     "--headless",
+    "--norestore",
+    "--nolockcheck",
+    "--nologo",
+    `-env:UserInstallation=file://${profile}`,
     "--convert-to",
     target,
     "--outdir",
@@ -313,7 +504,10 @@ async function convertDocument(
   if (result.code !== 0) {
     throw new Error(`LibreOffice could not convert that file: ${lastError(result.stderr) || "unknown error"}`);
   }
-  const produced = (await readdir(workDir)).find((file) => file.endsWith(`.${target}`));
+  const inputName = basename(input.path);
+  const produced = (await readdir(workDir)).find(
+    (file) => file.endsWith(`.${target}`) && file !== inputName,
+  );
   if (!produced) throw new Error(`LibreOffice finished but produced no .${target} file.`);
   return write(target, new Uint8Array(await readFile(join(workDir, produced))));
 }
@@ -330,19 +524,17 @@ async function convertEbook(
     );
   }
 
-  if (target === "epub") {
-    if (!TEXTUAL.has(input.ext)) {
-      throw new Unavailable("calibre", `Building an EPUB from .${input.ext} needs Calibre on the server.`);
-    }
+  // Anything the bundled parsers can read is rebuilt here; a Kindle or Palm
+  // ebook (MOBI, AZW3, LIT, LRF, PDB, TCR) has to go through Calibre.
+  const readable = TEXTUAL.has(input.ext);
+
+  if (readable && target === "epub") {
     const { text, title } = await extractText(input.path, input.ext);
     if (!text.trim()) throw new Error("No text could be extracted from that ebook.");
     return write("epub", buildEpub(title, text.split("\n").filter((line) => line.trim())));
   }
 
-  if (target === "txt" || target === "html" || target === "pdf") {
-    if (!TEXTUAL.has(input.ext)) {
-      throw new Unavailable("calibre", `Reading .${input.ext} ebooks needs Calibre on the server.`);
-    }
+  if (readable && (target === "txt" || target === "html" || target === "pdf")) {
     const { text, html } = await extractText(input.path, input.ext);
     if (!text.trim()) throw new Error("No text could be extracted from that ebook.");
     if (target === "txt") return write("txt", encoder.encode(text));
@@ -354,7 +546,7 @@ async function convertEbook(
   if (!calibre.available || !calibre.path) {
     throw new Unavailable(
       "calibre",
-      `Converting to ${target.toUpperCase()} needs Calibre on the server. ${calibre.hint}`,
+      `Converting .${input.ext} to ${target.toUpperCase()} needs Calibre on the server. ${calibre.hint}`,
     );
   }
 
@@ -500,9 +692,9 @@ const NEEDS: { category: string; targets: string[] | "*"; engine: EngineName }[]
 const NO_ENCODER: { category: string; targets: string[]; reason: string }[] = [
   {
     category: "image",
-    targets: ["gif", "tiff", "svg", "tga", "eps", "wbmp"],
+    targets: ["svg", "eps"],
     reason:
-      "Pictures are converted in your browser; this build has no server-side image encoder, so this target is not available.",
+      "SVG is vector artwork and EPS is a print format; no encoder on this server can write them. PNG, JPG and WebP all work.",
   },
 ];
 

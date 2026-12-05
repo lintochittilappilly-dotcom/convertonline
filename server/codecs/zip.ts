@@ -1,4 +1,5 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { MAX_UNPACKED, tooLarge } from "../limits";
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -39,6 +40,9 @@ export function readZip(input: Uint8Array): ZipEntry[] {
   const entries: ZipEntry[] = [];
   const decoder = new TextDecoder();
 
+  if (declaredSize(view, input, cursor, count) > MAX_UNPACKED) throw tooLarge();
+  let unpacked = 0;
+
   for (let index = 0; index < count; index += 1) {
     if (cursor + 46 > input.length || view.getUint32(cursor, true) !== SIG_CENTRAL) break;
     const method = view.getUint16(cursor + 10, true);
@@ -54,7 +58,9 @@ export function readZip(input: Uint8Array): ZipEntry[] {
       const localExtraLength = view.getUint16(localOffset + 28, true);
       const start = localOffset + 30 + localNameLength + localExtraLength;
       const raw = input.subarray(start, start + compressedSize);
-      const data = method === 0 ? new Uint8Array(raw) : new Uint8Array(inflateRawSync(raw));
+      // The remaining budget also caps an entry that lies about its size.
+      const data = method === 0 ? new Uint8Array(raw) : inflate(raw, MAX_UNPACKED - unpacked);
+      unpacked += data.length;
       if (!name.endsWith("/")) entries.push({ name, data });
     }
 
@@ -62,6 +68,38 @@ export function readZip(input: Uint8Array): ZipEntry[] {
   }
 
   return entries;
+}
+
+/**
+ * The total size the central directory claims, read before anything is
+ * inflated. ZIP64 keeps the real size in an extra field, so those entries are
+ * left to the per-entry cap instead of being guessed at.
+ */
+function declaredSize(view: DataView, input: Uint8Array, start: number, count: number): number {
+  let total = 0;
+  let at = start;
+  for (let index = 0; index < count; index += 1) {
+    if (at + 46 > input.length || view.getUint32(at, true) !== SIG_CENTRAL) break;
+    const size = view.getUint32(at + 24, true);
+    if (size === 0xffffffff) return 0;
+    total += size;
+    at +=
+      46 +
+      view.getUint16(at + 28, true) +
+      view.getUint16(at + 30, true) +
+      view.getUint16(at + 32, true);
+  }
+  return total;
+}
+
+/** Inflate one entry, turning zlib's size refusal into the archive message. */
+function inflate(raw: Uint8Array, limit: number): Uint8Array {
+  try {
+    return new Uint8Array(inflateRawSync(raw, { maxOutputLength: Math.max(1, limit) }));
+  } catch (error) {
+    if (error instanceof RangeError) throw tooLarge();
+    throw error;
+  }
 }
 
 export function writeZip(entries: ZipEntry[], level = 6): Uint8Array {
