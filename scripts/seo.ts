@@ -10,6 +10,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { allPaths, escapeHtml, headTags, pageMeta, SITE_URL, type PageMeta } from "../src/lib/seo";
+import { pairs } from "../src/lib/pairs";
 
 const DIST = "dist";
 
@@ -39,6 +40,21 @@ const shell = (await readFile(join(DIST, "index.html"), "utf8"))
   .replace(MANAGED, "")
   .replace(/\n{3,}/g, "\n\n");
 
+/**
+ * A prerendered page is only reachable on Vercel if a rewrite serves its file,
+ * so a new pair without one would ship a 404. Fail the build instead.
+ */
+const config = JSON.parse(await readFile("vercel.json", "utf8")) as {
+  rewrites?: { source: string }[];
+};
+const sources = new Set((config.rewrites ?? []).map((rewrite) => rewrite.source));
+const unreachable = pairs.map((pair) => `/${pair.slug}`).filter((path) => !sources.has(path));
+if (unreachable.length > 0) {
+  throw new Error(
+    `vercel.json has no rewrite for ${unreachable.join(", ")} — add { "source": "<path>", "destination": "<path>/index.html" } before the catch-all.`,
+  );
+}
+
 const paths = allPaths();
 
 for (const path of paths) {
@@ -63,4 +79,6 @@ await writeFile(
 );
 
 const noindex = paths.filter((path) => pageMeta(path).robots).length;
-console.log(`seo: ${paths.length} pages prerendered (${noindex} noindex), sitemap.xml written`);
+console.log(
+  `seo: ${paths.length} pages prerendered (${noindex} noindex, ${pairs.length} conversion pairs), sitemap.xml written`,
+);

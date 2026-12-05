@@ -13,6 +13,18 @@
     { "source": "/imprint", "destination": "/imprint/index.html" },
     { "source": "/sections/:id", "destination": "/sections/:id/index.html" },
     { "source": "/convert/:slug", "destination": "/convert/:slug/index.html" },
+    { "source": "/png-to-jpg", "destination": "/png-to-jpg/index.html" },
+    { "source": "/jpg-to-png", "destination": "/jpg-to-png/index.html" },
+    { "source": "/jpg-to-webp", "destination": "/jpg-to-webp/index.html" },
+    { "source": "/webp-to-jpg", "destination": "/webp-to-jpg/index.html" },
+    { "source": "/svg-to-png", "destination": "/svg-to-png/index.html" },
+    { "source": "/pdf-to-word", "destination": "/pdf-to-word/index.html" },
+    { "source": "/word-to-pdf", "destination": "/word-to-pdf/index.html" },
+    { "source": "/pdf-to-jpg", "destination": "/pdf-to-jpg/index.html" },
+    { "source": "/mp4-to-webm", "destination": "/mp4-to-webm/index.html" },
+    { "source": "/webm-to-mp4", "destination": "/webm-to-mp4/index.html" },
+    { "source": "/mp4-to-mp3", "destination": "/mp4-to-mp3/index.html" },
+    { "source": "/epub-to-mobi", "destination": "/epub-to-mobi/index.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

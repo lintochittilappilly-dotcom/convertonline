@@ -8,6 +8,7 @@ import {
   type Category,
   type FamilyId,
 } from "./data";
+import { pairBySlug, pairs, type Pair } from "./pairs";
 
 export const SITE_URL = "https://www.freefileconvert.online";
 export const BRAND = "freefileconvert.online";
@@ -111,6 +112,32 @@ const application = (category: Category, path: string) => ({
   description: category.blurb,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   featureList: category.targets.map((target) => target.label),
+});
+
+const pairApplication = (pair: Pair, path: string) => ({
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: `${pair.from} to ${pair.to} Converter`,
+  url: absUrl(path),
+  applicationCategory: "UtilitiesApplication",
+  operatingSystem: "Any (web browser)",
+  isAccessibleForFree: true,
+  description: pair.description,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  featureList: pair.facts.map((fact) => `${fact.label}: ${fact.value}`),
+});
+
+const pairHowTo = (pair: Pair) => ({
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  name: `How to convert ${pair.from} to ${pair.to}`,
+  totalTime: "PT1M",
+  step: pair.steps.map((step, index) => ({
+    "@type": "HowToStep",
+    position: index + 1,
+    name: step.title,
+    text: step.body,
+  })),
 });
 
 const howTo = (category: Category) => ({
@@ -291,6 +318,30 @@ export function pageMeta(rawPath: string): PageMeta {
     }
   }
 
+  const pair = pairBySlug(path.slice(1));
+  if (pair) {
+    const category = categoryBySlug(pair.category);
+    if (category) {
+      const label = `${pair.from} to ${pair.to}`;
+      return {
+        path,
+        title: pair.title,
+        description: pair.description,
+        jsonLd: [
+          pairApplication(pair, path),
+          pairHowTo(pair),
+          faqPage(pair.faqs),
+          breadcrumb([
+            ["Home", "/"],
+            ["Formats", "/formats"],
+            [category.name, `/convert/${category.slug}`],
+            [label, path],
+          ]),
+        ],
+      };
+    }
+  }
+
   return {
     path,
     title: "Page not found — freefileconvert.online",
@@ -307,6 +358,7 @@ export function allPaths(): string[] {
     ...Object.keys(STATIC),
     ...families.map((family) => `/sections/${family.id}`),
     ...categories.map((category) => `/convert/${category.slug}`),
+    ...pairs.map((pair) => `/${pair.slug}`),
   ];
 }
 

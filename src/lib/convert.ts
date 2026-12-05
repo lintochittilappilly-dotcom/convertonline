@@ -148,6 +148,12 @@ export async function convertFile(
   });
 
   if (kind === "image") {
+    if (file.type === "application/postscript" || /\.eps$/i.test(file.name)) {
+      throw new ServerRequired(
+        "EPS",
+        "EPS is PostScript, and neither this browser nor the conversion server has an interpreter to read it. Export the artwork as PDF or PNG from your design tool first.",
+      );
+    }
     if (target.ext === "svg") {
       if (file.type !== "image/svg+xml") {
         throw new ServerRequired(

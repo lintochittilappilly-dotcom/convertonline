@@ -677,6 +677,7 @@ async function compressPdf(
  * MuPDF engine, so they never appear here.
  */
 const NEEDS: { category: string; targets: string[] | "*"; engine: EngineName }[] = [
+  { category: "image", targets: ["gif", "tiff", "tga", "wbmp"], engine: "ffmpeg" },
   { category: "audio", targets: Object.keys(AUDIO_CODECS), engine: "ffmpeg" },
   { category: "video", targets: [...Object.keys(VIDEO_CODECS), "mp3"], engine: "ffmpeg" },
   { category: "compress-video", targets: ["mp4", "webm"], engine: "ffmpeg" },
@@ -686,16 +687,6 @@ const NEEDS: { category: string; targets: string[] | "*"; engine: EngineName }[]
   { category: "document", targets: ["docx", "doc", "odt", "rtf", "pptx", "ppt", "xlsx"], engine: "soffice" },
   { category: "ebook", targets: ["mobi", "azw3", "fb2", "lit", "lrf", "pdb", "tcr"], engine: "calibre" },
   { category: "archive", targets: ["7z", "tar.bz2"], engine: "sevenZip" },
-];
-
-/** Targets this build never encodes, whatever engines are installed. */
-const NO_ENCODER: { category: string; targets: string[]; reason: string }[] = [
-  {
-    category: "image",
-    targets: ["svg", "eps"],
-    reason:
-      "SVG is vector artwork and EPS is a print format; no encoder on this server can write them. PNG, JPG and WebP all work.",
-  },
 ];
 
 /**
@@ -710,11 +701,6 @@ const CLIENT_ONLY = new Set(["audio:wav"]);
  */
 export async function unavailableTargets(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-
-  for (const entry of NO_ENCODER) {
-    for (const target of entry.targets) out[`${entry.category}:${target}`] = entry.reason;
-  }
-
   const missing = new Map<EngineName, string>();
   for (const key of ENGINE_NAMES) {
     const status = await engine(key);

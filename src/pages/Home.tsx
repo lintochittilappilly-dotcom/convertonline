@@ -11,6 +11,7 @@ import {
   steps,
   type Family,
 } from "../lib/data";
+import { pairs } from "../lib/pairs";
 import { Link } from "../lib/router";
 
 function FamilyBlock({ family }: { family: Family }) {
@@ -77,6 +78,29 @@ export function Home() {
               <Glyph name="arrow" className="chip-icon" />
               All formats
             </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="section section-tight">
+        <div className="shell">
+          <SectionHead
+            kicker="Popular conversions"
+            title="The ones people search for by name."
+            body="A dedicated page for each common pairing, with its own notes on what the format changes — and the converter already set to the right target."
+            action={
+              <Link to="/formats" className="link-arrow">
+                Every format
+                <Glyph name="arrow" />
+              </Link>
+            }
+          />
+          <div className="chips">
+            {pairs.map((pair) => (
+              <Link key={pair.slug} to={`/${pair.slug}`} className="chip">
+                {pair.from} to {pair.to}
+              </Link>
+            ))}
           </div>
         </div>
       </section>

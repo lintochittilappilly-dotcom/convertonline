@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { Footer, Header } from "./components/Chrome";
 import { applyMeta } from "./lib/meta";
+import { pairBySlug } from "./lib/pairs";
 import { usePath } from "./lib/router";
 import { Formats } from "./pages/Formats";
 import { Home } from "./pages/Home";
+import { PairPage } from "./pages/Pair";
 import { SectionPage } from "./pages/Section";
 import { LegalPage } from "./pages/Legal";
 import { AboutPage, FaqPage, NotFoundPage } from "./pages/Site";
@@ -20,6 +22,8 @@ function route(path: string) {
   if (path === "/imprint") return <LegalPage kind="imprint" />;
   if (path.startsWith("/sections/")) return <SectionPage id={path.split("/")[2] ?? ""} />;
   if (path.startsWith("/convert/")) return <Tool slug={path.split("/")[2] ?? ""} />;
+  const pair = pairBySlug(path.slice(1));
+  if (pair) return <PairPage slug={pair.slug} />;
   return <NotFoundPage />;
 }
 

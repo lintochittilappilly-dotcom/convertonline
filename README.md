@@ -77,22 +77,31 @@ are deployed separately:
   output keep the layout), PDF merge, split and page rendering, TXT/HTML/MD/RTF,
   ZIP/TAR/GZIP/7Z/TAR.BZ2 repacking (RAR, 7Z and TAR.BZ2 also as input),
   EPUB/MOBI/AZW3/LIT/LRF/PDB/TCR via Calibre.
-- **Unavailable, and the UI says so before upload:** SVG and EPS output, which
-  no encoder on the image can write. Every other target runs; if an engine is
-  removed from the image, its targets are the only ones that report missing and
-  the notice names that engine.
+- **Not offered:** SVG and EPS output, which no encoder here can write — the
+  targets are gone from the image converter rather than sitting there disabled.
+  SVG is still accepted as *input* (it rasterises in the browser, see
+  `/svg-to-png`). If an engine is removed from the image, its targets are the
+  only ones that report missing and the notice names that engine.
 
 ## Search engines
 
 Titles, descriptions, canonicals, Open Graph tags and JSON-LD live in
 `src/lib/seo.ts`, one entry per route shape, so there is a single place to edit
 them. `bun run build` finishes with `scripts/seo.ts`, which writes
-`dist/<route>/index.html` for all 27 routes — `/convert/pdf` gets its own title,
-canonical and structured data before any JavaScript runs — and regenerates
-`dist/sitemap.xml` from the same route list. `vercel.json` rewrites each route
-to that file; the catch-all stays last for anything else. After a client-side
-navigation `src/lib/meta.ts` swaps the same tags, so titles stay correct without
-a reload.
+`dist/<route>/index.html` for all 39 routes — `/convert/pdf` and every
+conversion pair gets its own title, canonical and structured data before any
+JavaScript runs — and regenerates `dist/sitemap.xml` from the same route list.
+`vercel.json` rewrites each route to that file; the catch-all stays last for
+anything else. The build fails if a pair is added without its rewrite, so a
+landing page cannot ship unreachable.
+
+Conversion pairs live in `src/lib/pairs.ts`: one entry per page at `/<slug>`
+(`/png-to-jpg`, `/pdf-to-word`, `/mp4-to-webm`, …) carrying its copy, FAQ,
+facts, related pages and the converter target it preselects. Add an entry,
+add the matching rewrite, and both the prerender and the sitemap pick it up.
+
+After a client-side navigation `src/lib/meta.ts` swaps the same tags, so titles
+stay correct without a reload.
 
 ## Limits
 
