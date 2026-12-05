@@ -4,7 +4,8 @@ import { usePath } from "./lib/router";
 import { Formats } from "./pages/Formats";
 import { Home } from "./pages/Home";
 import { SectionPage } from "./pages/Section";
-import { AboutPage, DonationPage, FaqPage, LegalPage, NotFoundPage } from "./pages/Site";
+import { LegalPage } from "./pages/Legal";
+import { AboutPage, FaqPage, NotFoundPage } from "./pages/Site";
 import { Tool } from "./pages/Tool";
 
 function route(path: string) {
@@ -12,8 +13,9 @@ function route(path: string) {
   if (path === "/formats") return <Formats />;
   if (path === "/faq") return <FaqPage />;
   if (path === "/about") return <AboutPage />;
-  if (path === "/donation") return <DonationPage />;
   if (path === "/privacy") return <LegalPage kind="privacy" />;
+  if (path === "/terms") return <LegalPage kind="terms" />;
+  if (path === "/cookies") return <LegalPage kind="cookies" />;
   if (path === "/disclaimer") return <LegalPage kind="disclaimer" />;
   if (path === "/imprint") return <LegalPage kind="imprint" />;
   if (path.startsWith("/sections/")) return <SectionPage id={path.split("/")[2] ?? ""} />;

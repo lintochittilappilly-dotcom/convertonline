@@ -175,7 +175,7 @@ export async function convertFile(
 
   throw new ServerRequired(
     label,
-    `Reading ${kind} files this way needs the conversion server. Browser-side work in this build covers images, WAV audio and image compression.`,
+    `Reading ${kind} files this way needs the conversion server. Browser-side work covers images, WAV audio and image compression.`,
   );
 }
 

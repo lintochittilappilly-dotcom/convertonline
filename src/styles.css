@@ -225,19 +225,11 @@ code {
 }
 
 .brand-mark {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  filter: drop-shadow(0 0 10px rgba(92, 225, 255, 0.45));
-}
-
-.brand-mark i {
   display: block;
-  border-radius: 2.5px;
-  opacity: 0.92;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  filter: drop-shadow(0 0 10px rgba(92, 225, 255, 0.3));
 }
 
 .nav {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { CategoryIcon } from "../lib/data";
 
 const ICONS: Record<CategoryIcon, ReactNode> = {
@@ -126,12 +126,28 @@ export function Glyph({ name, className }: { name: Glyph; className?: string }) 
 }
 
 export function BrandMark() {
+  const id = useId();
   return (
-    <span className="brand-mark" aria-hidden="true">
-      <i style={{ background: "var(--accent)" }} />
-      <i style={{ background: "var(--ink)" }} />
-      <i style={{ background: "var(--lime)" }} />
-      <i style={{ background: "var(--line-2)" }} />
-    </span>
+    <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#5ce1ff" />
+          <stop offset="1" stopColor="#3ddc84" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="15" fill={`url(#${id})`} />
+      <g
+        fill="none"
+        stroke="#05060a"
+        strokeWidth="6.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M14 23h23" />
+        <path d="m37 16.5 6.5 6.5-6.5 6.5" />
+        <path d="M50 41H27" />
+        <path d="m27 34.5-6.5 6.5 6.5 6.5" />
+      </g>
+    </svg>
   );
 }

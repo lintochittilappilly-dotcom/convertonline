@@ -44,7 +44,7 @@ export type Category = {
 };
 
 export const SITE = {
-  name: "Convert Online Files",
+  name: "freefileconvert.online",
   tagline: "Free all-in-one file converter",
   email: "hello@freefileconvert.online",
   year: 2026,
@@ -417,7 +417,7 @@ export const steps = [
 export const faqs = [
   {
     q: "Is it really free?",
-    a: "Yes. No account, no trial, no card, no daily quota on browser-side conversions. The site is supported by advertising on the marketing pages.",
+    a: "Yes. No account, no trial, no card, and no daily quota on browser-side conversions. Server jobs are rate limited per IP so one script cannot occupy the encoder.",
   },
   {
     q: "Where do my files go?",
@@ -433,7 +433,7 @@ export const faqs = [
   },
   {
     q: "Is there a file size limit?",
-    a: "200MB per file for browser-side work, which is roughly what a tab can hold without falling over, and 500MB for server-side jobs.",
+    a: "200MB per file for browser-side work, which is roughly what a tab can hold without falling over, and 100MB for server-side jobs.",
   },
   {
     q: "Does converting lose quality?",

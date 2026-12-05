@@ -75,7 +75,7 @@ export function Header() {
         <Link to="/" className="brand">
           <BrandMark />
           <span>
-            Convert<span className="brand-dim">Online</span>Files
+            freefileconvert<span className="brand-dim">.online</span>
           </span>
         </Link>
 
@@ -145,7 +145,7 @@ export function Footer() {
         <div>
           <div className="footer-brand">
             <BrandMark />
-            <span>Convert Online Files</span>
+            <span>freefileconvert.online</span>
           </div>
           <p className="footer-blurb">
             A free converter for the formats you actually use. Image and audio work happens in your
@@ -187,8 +187,9 @@ export function Footer() {
             <Link to="/formats">All formats</Link>
             <Link to="/faq">FAQ</Link>
             <Link to="/about">About</Link>
-            <Link to="/donation">Donation</Link>
             <Link to="/privacy">Privacy</Link>
+            <Link to="/terms">Terms</Link>
+            <Link to="/cookies">Cookies</Link>
             <Link to="/disclaimer">Disclaimer</Link>
             <Link to="/imprint">Imprint</Link>
           </div>
@@ -196,7 +197,7 @@ export function Footer() {
       </div>
 
       <div className="shell footer-bottom">
-        <span>© {SITE.year} Convert Online Files. All rights reserved.</span>
+        <span>© {SITE.year} freefileconvert.online. All rights reserved.</span>
         <span>Browser-side conversions never leave your device. No accounts, no stored files.</span>
       </div>
     </footer>

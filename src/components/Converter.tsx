@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { reasonFor, useCapabilities } from "../lib/capabilities";
 import { convertFile, formatBytes, kindOf, ServerRequired } from "../lib/convert";
 import { targetKey, type Category } from "../lib/data";
@@ -14,15 +14,19 @@ type Job = {
 
 let serial = 0;
 
+/** What the dock says while a run is in flight: honest about it being real work. */
+const workingStatus = (elapsed: number) =>
+  `${elapsed > 0 ? `${elapsed}s` : "Starting"} — uploading and encoding on the service. Keep this tab open.`;
+
 /** The line under a job's name: result sizes, progress, or why it stayed queued. */
-function describe(job: Job) {
+function describe(job: Job, elapsed: number) {
   if (job.output) {
     const { before, size } = job.output;
     const saved = Math.round((1 - size / Math.max(1, before)) * 100);
     const change = saved > 0 ? ` · ${saved}% smaller` : saved < 0 ? ` · ${-saved}% larger` : "";
     return `${formatBytes(before)} → ${formatBytes(size)}${change}`;
   }
-  if (job.status === "working") return "converting…";
+  if (job.status === "working") return elapsed > 0 ? `converting… ${elapsed}s` : "converting…";
   if (job.error) return job.error;
   return `${formatBytes(job.file.size)} · ready`;
 }
@@ -40,7 +44,17 @@ export function Converter({
   const [jobs, setJobs] = useState<Job[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  /** A clock while work is in flight: a video job can take several seconds. */
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    setElapsed(0);
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [busy]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const target = category.targets.find((t) => targetKey(t) === targetId) ?? category.targets[0];
@@ -342,7 +356,7 @@ export function Converter({
                 <span className="job-dot" aria-hidden="true" />
                 <div className="job-name">
                   <strong>{job.output ? job.output.name : job.file.name}</strong>
-                  <span>{describe(job)}</span>
+                  <span>{describe(job, elapsed)}</span>
                 </div>
                 {canReorder && (
                   <div className="job-order">
@@ -385,6 +399,13 @@ export function Converter({
             );
           })}
         </ul>
+      )}
+
+      {busy && (
+        <p className="dock-foot dock-status" role="status" aria-live="polite">
+          <span className="pill pill-server">Working</span>
+          {workingStatus(elapsed)}
+        </p>
       )}
 
       <div className="dock-progress" aria-hidden="true" />
