@@ -52,7 +52,7 @@ export function Home() {
         <div className="shell">
           <p className="eyebrow">Free · no account · no install</p>
           <h1 className="display">
-            Every file.
+            Convert any file.
             <br />
             Every format.
             <br />

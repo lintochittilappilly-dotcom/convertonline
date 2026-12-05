@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "server": "bun run server/index.ts",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && bun run scripts/seo.ts",
     "test": "bun test",
     "preview": "vite preview --host 127.0.0.1"
   },

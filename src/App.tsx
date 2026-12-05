@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Footer, Header } from "./components/Chrome";
+import { applyMeta } from "./lib/meta";
 import { usePath } from "./lib/router";
 import { Formats } from "./pages/Formats";
 import { Home } from "./pages/Home";
@@ -26,6 +27,7 @@ export default function App() {
   const path = usePath();
 
   useEffect(() => {
+    applyMeta(path);
     window.scrollTo(0, 0);
   }, [path]);
 

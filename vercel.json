@@ -3,5 +3,16 @@
   "framework": "vite",
   "buildCommand": "bun run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/formats", "destination": "/formats/index.html" },
+    { "source": "/faq", "destination": "/faq/index.html" },
+    { "source": "/about", "destination": "/about/index.html" },
+    { "source": "/privacy", "destination": "/privacy/index.html" },
+    { "source": "/terms", "destination": "/terms/index.html" },
+    { "source": "/cookies", "destination": "/cookies/index.html" },
+    { "source": "/imprint", "destination": "/imprint/index.html" },
+    { "source": "/sections/:id", "destination": "/sections/:id/index.html" },
+    { "source": "/convert/:slug", "destination": "/convert/:slug/index.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

@@ -82,6 +82,18 @@ are deployed separately:
   removed from the image, its targets are the only ones that report missing and
   the notice names that engine.
 
+## Search engines
+
+Titles, descriptions, canonicals, Open Graph tags and JSON-LD live in
+`src/lib/seo.ts`, one entry per route shape, so there is a single place to edit
+them. `bun run build` finishes with `scripts/seo.ts`, which writes
+`dist/<route>/index.html` for all 27 routes — `/convert/pdf` gets its own title,
+canonical and structured data before any JavaScript runs — and regenerates
+`dist/sitemap.xml` from the same route list. `vercel.json` rewrites each route
+to that file; the catch-all stays last for anything else. After a client-side
+navigation `src/lib/meta.ts` swaps the same tags, so titles stay correct without
+a reload.
+
 ## Limits
 
 - Uploads up to `MAX_UPLOAD_MB` (default 100) per request; merge takes 2–20 PDFs,
